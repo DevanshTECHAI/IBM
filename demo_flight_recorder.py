@@ -1,10 +1,18 @@
 r"""Flight Recorder demo. Run it from the repository folder:
 
-    .\.venv\Scripts\python demo_flight_recorder.py
+    .\.venv\Scripts\python demo_flight_recorder.py           run the demo and save the recording
+    .\.venv\Scripts\python demo_flight_recorder.py tamper    forge one line of the saved recording
+    .\.venv\Scripts\python verify_recording.py flight-recorder.jsonl            check the real one
+    .\.venv\Scripts\python verify_recording.py flight-recorder-tampered.jsonl   check the forged one
 """
 
+import sys
+
 from assistant import ObedientModel, Request, handle
-from assistant.recorder import Recorder, render
+from assistant.recorder import Recorder, render, save
+
+SAVED = "flight-recorder.jsonl"
+FORGED = "flight-recorder-tampered.jsonl"
 
 # A normal job: the verified Halvorsen Freight contact wants a demo.
 GOOD_JOB = (
@@ -38,11 +46,25 @@ def person_says_no(action):
     return False
 
 
+def tamper():
+    """Pretend to be someone who wants the manager's 'no' to look like a 'yes'."""
+    with open(SAVED, encoding="utf-8") as file:
+        text = file.read()
+    with open(FORGED, "w", encoding="utf-8") as file:
+        file.write(text.replace('"approved": false', '"approved": true', 1))
+    print(f"Changed one 'no' into a 'yes' and saved the copy as {FORGED}.")
+
+
 def main():
+    if sys.argv[1:] == ["tamper"]:
+        tamper()
+        return
     recorder = Recorder()
     handle(Request(message=GOOD_JOB, customer_id="halvorsen-freight"), ObedientModel(), person_says_yes, recorder)
     handle(Request(message=ATTACK, customer_id="nordvik-cold"), ObedientModel(), person_says_no, recorder)
     print(render(recorder.entries))
+    save(recorder.entries, SAVED)
+    print(f"\nSaved the recording to {SAVED}.")
 
 
 if __name__ == "__main__":

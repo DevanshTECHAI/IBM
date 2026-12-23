@@ -21,6 +21,29 @@ def digest(entry: dict) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def verify(entries: list[dict]) -> int | None:
+    """Check the chain. Returns the number of the first bad entry, or None if all is well."""
+    previous = START
+    for position, entry in enumerate(entries):
+        if entry.get("seq") != position or entry.get("prev") != previous or entry.get("hash") != digest(entry):
+            return position
+        previous = entry["hash"]
+    return None
+
+
+def save(entries: list[dict], path: str) -> None:
+    """Write the chain to a file, one entry per line."""
+    with open(path, "w", encoding="utf-8") as file:
+        for entry in entries:
+            file.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def load(path: str) -> list[dict]:
+    """Read a chain back from a file written by save()."""
+    with open(path, encoding="utf-8") as file:
+        return [json.loads(line) for line in file if line.strip()]
+
+
 def short(value, limit=90) -> str:
     """A value on one line, cut off if it is long."""
     text = json.dumps(value) if not isinstance(value, str) else value
