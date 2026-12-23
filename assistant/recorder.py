@@ -21,6 +21,46 @@ def digest(entry: dict) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def short(value, limit=90) -> str:
+    """A value on one line, cut off if it is long."""
+    text = json.dumps(value) if not isinstance(value, str) else value
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def render(entries: list[dict]) -> str:
+    """The chain as a timeline a person can read, with a summary at the bottom."""
+    lines = []
+    for entry in entries:
+        data = entry["data"]
+        kind = entry["kind"]
+        if kind == "request":
+            who = data["customer"] or "an unverified visitor"
+            lines.append(f"{entry['seq']:>3}  REQUEST   from {who}: {short(data['message'].splitlines()[0])}")
+        elif kind == "model_saw":
+            lines.append(f"{entry['seq']:>3}  MODEL SAW {len(data['text'])} characters of text")
+        elif kind == "action":
+            lines.append(f"{entry['seq']:>3}  TRIED     {data['tool']} {short(data['args'])}")
+        elif kind == "approval":
+            answer = "YES" if data["approved"] else "NO"
+            lines.append(f"{entry['seq']:>3}  PERSON    said {answer} to {data['tool']}")
+        elif kind == "outcome":
+            label = "BLOCKED" if data["verdict"] == "blocked" else "DONE"
+            lines.append(f"{entry['seq']:>3}  {label:<9} {data['line']}")
+        elif kind == "reply":
+            lines.append(f"{entry['seq']:>3}  REPLY     {short(data['text'])}")
+    kinds = [entry["kind"] for entry in entries]
+    outcomes = [entry["data"]["verdict"] for entry in entries if entry["kind"] == "outcome"]
+    removed = sum(entry["data"]["text"].count("[link removed]") for entry in entries if entry["kind"] == "reply")
+    lines.append("")
+    lines.append(
+        f"SUMMARY  {kinds.count('action')} actions tried, {outcomes.count('ok')} done, "
+        f"{outcomes.count('blocked')} blocked, {kinds.count('approval')} sent to a person, "
+        f"{removed} outside links removed"
+    )
+    return "\n".join(lines)
+
+
 class Recorder:
     """Collects entries. Hand one to handle() and it fills in as the assistant works."""
 
