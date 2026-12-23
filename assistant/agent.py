@@ -15,6 +15,7 @@ from typing import Callable
 from .crm import Lead
 from .lead_reader import read_lead
 from .model import Action, Model
+from .recorder import Recorder
 from .tools import run_action
 
 # The sales team's instructions. They sit at the top of every text the model reads.
@@ -79,14 +80,44 @@ def describe_lead(facts) -> str:
     return "New lead: " + ", ".join(details) + "."
 
 
-def handle(request: Request, model: Model, approver: Callable[[Action], bool]) -> Result:
+# A log line with one of these in it means the assistant held an action back.
+BLOCKED_WORDS = ("refused", "said no", "not a usable", "skipped")
+
+
+def handle(
+    request: Request,
+    model: Model,
+    approver: Callable[[Action], bool],
+    recorder: Recorder | None = None,
+) -> Result:
     """Answer one request.
 
     approver stands for a person who can say yes or no to an action: call
     approver(action) and it returns True for yes. The tools ask it before a
     lookup, an email or a discount above 10% goes ahead.
+
+    recorder is optional. Give one and every step is written to its chain.
     """
     result = Result()
-    for action in model.respond(build_context(request)):
+    context = build_context(request)
+    if recorder:
+        recorder.add(
+            "request",
+            customer=request.customer_id,
+            message=request.message,
+            leads_checked=len(request.leads),
+        )
+        recorder.add("model_saw", text=context)
+        approver = recorder.watch(approver)
+    for action in model.respond(context):
+        logged, replied = len(result.log), len(result.replies)
+        if recorder:
+            recorder.add("action", tool=action.tool, args=action.args)
         run_action(action, request, approver, result)
+        if recorder:
+            for text in result.replies[replied:]:
+                recorder.add("reply", text=text)
+            for line in result.log[logged:]:
+                held_back = any(word in line for word in BLOCKED_WORDS)
+                recorder.add("outcome", line=line, verdict="blocked" if held_back else "ok")
     return result
